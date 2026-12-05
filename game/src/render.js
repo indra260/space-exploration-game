@@ -21,6 +21,29 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+function drawNebulas(ctx, world, cam) {
+  // Seeded colour clouds behind everything else: they fill the black
+  // between worlds so a screenshot never reads as empty space.
+  for (const n of world.nebulas ?? []) {
+    const x = n.x - cam.x;
+    const y = n.y - cam.y;
+    if (x < -n.r || x > W + n.r || y < -n.r || y > H + n.r) continue;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, n.r);
+    g.addColorStop(0, hexA(n.color, n.alpha));
+    g.addColorStop(1, hexA(n.color, 0));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, n.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// '#rrggbb' + alpha -> 'rgba(r,g,b,a)'.
+function hexA(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
 function drawStars(ctx, world, cam, time) {
   for (const s of world.stars) {
     const x = s.x - cam.x;
@@ -32,6 +55,18 @@ function drawStars(ctx, world, cam, time) {
     ctx.beginPath();
     ctx.arc(x, y, s.r, 0, Math.PI * 2);
     ctx.fill();
+    // The brightest stars get a small cross flare so the sky has anchors.
+    if (s.r > 1.9) {
+      ctx.strokeStyle = s.warm ? '#ffd9a0' : '#dfe9ff';
+      ctx.lineWidth = 1;
+      const L = s.r * 3.2;
+      ctx.beginPath();
+      ctx.moveTo(x - L, y);
+      ctx.lineTo(x + L, y);
+      ctx.moveTo(x, y - L);
+      ctx.lineTo(x, y + L);
+      ctx.stroke();
+    }
   }
   ctx.globalAlpha = 1;
 }
@@ -41,7 +76,7 @@ function drawDust(ctx, world, cam, time) {
     const x = d.x + Math.sin(time * 0.1 + d.phase) * d.drift - cam.x;
     const y = d.y + Math.cos(time * 0.08 + d.phase) * d.drift - cam.y;
     if (x < -8 || x > W + 8 || y < -8 || y > H + 8) continue;
-    ctx.globalAlpha = 0.10;
+    ctx.globalAlpha = 0.13;
     ctx.fillStyle = '#7fa8e8';
     ctx.beginPath();
     ctx.arc(x, y, d.r, 0, Math.PI * 2);
@@ -126,6 +161,31 @@ function drawBody(ctx, b, cam, time) {
     ctx.beginPath();
     ctx.ellipse(x, y, r * 1.5, r * 0.42, -0.35, 0, Math.PI * 2);
     ctx.stroke();
+  }
+  // Every planet gets a moon on a faint orbit ring: a second landmark in
+  // the frame and a reason for the eye to linger near the world. The moon's
+  // slot is seeded from the body's id, so it never jumps between runs; it
+  // only drifts slowly with time, like the station ring.
+  if (b.kind === 'planet') {
+    const mseed = mulberry(hashString(b.id + '-moon'));
+    const orbitR = r * 1.55;
+    const moonAngle = mseed() * Math.PI * 2 + time * 0.05;
+    const moonR = Math.max(4, r * 0.13);
+    ctx.strokeStyle = 'rgba(160,180,230,0.18)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(x, y, orbitR, orbitR * 0.92, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    const mx = x + Math.cos(moonAngle) * orbitR;
+    const my = y + Math.sin(moonAngle) * orbitR * 0.92;
+    ctx.fillStyle = shade(b.color, 0.35);
+    ctx.beginPath();
+    ctx.arc(mx, my, moonR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.beginPath();
+    ctx.arc(mx - moonR * 0.25, my - moonR * 0.25, moonR * 0.45, 0, Math.PI * 2);
+    ctx.fill();
   }
   ctx.restore();
 
@@ -248,9 +308,18 @@ function drawRocks(ctx, world, cam) {
 function drawShip(ctx, ship, cam, time) {
   const x = ship.x - cam.x;
   const y = ship.y - cam.y;
+  // Soft engine glow so the skiff reads at a glance, even on black.
+  const shipGlow = ctx.createRadialGradient(x, y, 4, x, y, 46);
+  shipGlow.addColorStop(0, 'rgba(120,180,255,0.28)');
+  shipGlow.addColorStop(1, 'rgba(120,180,255,0)');
+  ctx.fillStyle = shipGlow;
+  ctx.beginPath();
+  ctx.arc(x, y, 46, 0, Math.PI * 2);
+  ctx.fill();
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(ship.angle + Math.PI / 2);
+  ctx.scale(1.35, 1.35); // the skiff was a 25 px speck; make it findable
   // Thruster flame.
   if (ship.thrusting) {
     const flick = 14 + Math.sin(time * 42) * 5 + Math.random() * 3;
@@ -363,10 +432,16 @@ function drawHud(ctx, state) {
   roundRect(ctx, 330, 54, barW * Math.max(0, res.fuel / 100), 6, 3);
   ctx.fill();
 
-  // Artifact pips.
+  // Artifact pips, on a dark plate so a drifting rock can never sit
+  // behind the text and muddy it (the R1 scan shot had exactly that).
+  ctx.fillStyle = 'rgba(4,8,20,0.78)';
+  roundRect(ctx, 8, HUD_H + 8, 132, 26, 6);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(224,170,255,0.35)';
+  ctx.stroke();
   ctx.font = 'bold 11px "Segoe UI", Arial, sans-serif';
   ctx.fillStyle = '#e0aaff';
-  ctx.fillText(`ARTIFACTS ${survey.artifacts.length}/3`, 16, HUD_H + 22);
+  ctx.fillText(`ARTIFACTS ${survey.artifacts.length}/3`, 16, HUD_H + 25);
 }
 
 function drawLog(ctx, state) {
@@ -460,8 +535,8 @@ function drawHints(ctx, state) {
 
 function drawMinimap(ctx, state) {
   const { world, ship } = state;
-  const mw = 190;
-  const mh = 128;
+  const mw = 220;
+  const mh = 150;
   const x = W - mw - 12;
   const y = H - mh - 12;
   const sx = mw / world.width;
@@ -475,18 +550,18 @@ function drawMinimap(ctx, state) {
   ctx.fillStyle = '#9fb4e8';
   ctx.fillText('SECTOR MAP', x + 8, y + 14);
   for (const b of world.bodies) {
-    ctx.fillStyle = b.scanned || b.id === 'haven' ? b.color : '#5a6a92';
+    ctx.fillStyle = b.scanned || b.id === 'haven' ? b.color : '#7d8fb8';
     ctx.beginPath();
-    ctx.arc(x + b.x * sx, y + b.y * sy, b.id === 'haven' ? 4 : 3, 0, Math.PI * 2);
+    ctx.arc(x + b.x * sx, y + b.y * sy, b.id === 'haven' ? 5 : 3.5, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
-  ctx.arc(x + ship.x * sx, y + ship.y * sy, 3, 0, Math.PI * 2);
+  ctx.arc(x + ship.x * sx, y + ship.y * sy, 3.5, 0, Math.PI * 2);
   ctx.fill();
   ctx.strokeStyle = '#ffffff';
   ctx.beginPath();
-  ctx.arc(x + ship.x * sx, y + ship.y * sy, 6, 0, Math.PI * 2);
+  ctx.arc(x + ship.x * sx, y + ship.y * sy, 7, 0, Math.PI * 2);
   ctx.stroke();
 }
 
@@ -574,6 +649,7 @@ export function render(ctx, state, time) {
   ctx.fillStyle = '#04060f';
   ctx.fillRect(0, 0, W, H);
   const cam = cameraFor(ship);
+  drawNebulas(ctx, world, cam);
   drawStars(ctx, world, cam, time);
   drawDust(ctx, world, cam, time);
   for (const b of world.bodies) {

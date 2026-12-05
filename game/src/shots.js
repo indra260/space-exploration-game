@@ -9,11 +9,15 @@ import { clockText } from './resources.js';
 // and writes log entries, then the normal renderer draws the frame.
 export const SHOTS = {
   // Cover: the skiff coasting past Vireo Prime with a full log and HUD.
+  // Staged so Lumen Reef is also in frame at the left edge — one shot,
+  // two named worlds, so the sector reads as a place, not one planet in
+  // a void. (Ship at 1360,1150: frame spans x 720–2000, y 790–1510;
+  // Vireo 1450,980 and Lumen 800,1250 both fully inside, labels clear.)
   cover(state) {
     const vireo = bodyById(state.world, 'vireo');
     const kestrel = bodyById(state.world, 'kestrel');
-    state.ship.x = vireo.x + 300;
-    state.ship.y = vireo.y + 185;
+    state.ship.x = vireo.x - 90;
+    state.ship.y = vireo.y + 170;
     state.ship.vx = -28;
     state.ship.vy = -12;
     state.ship.angle = Math.atan2(vireo.y - state.ship.y, vireo.x - state.ship.x);
@@ -36,6 +40,9 @@ export const SHOTS = {
 
   // A scan about to fire at the crystal reefs of Lumen Reef: the array is
   // charged, the reef is still uncharted, and the prompt says what to do.
+  // Staging keeps Vireo Prime out of frame: pulling it into the top edge
+  // made its labels spill over the discovery-log panel (verified in the
+  // first re-shoot), which reads worse than one clean world per shot.
   scan(state) {
     const lumen = bodyById(state.world, 'lumen');
     const vireo = bodyById(state.world, 'vireo');

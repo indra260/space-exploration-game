@@ -1,6 +1,8 @@
 // world.js — the Ember Reach star map: a seeded, hand-named sector of space.
 // Planets and sites are original inventions with their own colours, resources
 // and stories. Positions are seeded so the map is identical every run.
+// Nebula clouds (added in the R2 polish) ride a separate seeded stream so
+// the original star/dust/rock layout never shifts.
 import { makeRng, seedFromText } from './random.js';
 
 export const WORLD_WIDTH = 4200;
@@ -138,7 +140,24 @@ export function createWorld(seed = 7) {
     });
   }
 
-  return { seed, bodies, stars, dust, rocks, width: WORLD_WIDTH, height: WORLD_HEIGHT };
+  // Nebula clouds: big, soft colour fields that give the black between
+  // worlds some depth. They use their OWN seeded stream, drawn after the
+  // rocks, so the star/dust/rock sequence above — and therefore gameplay —
+  // is byte-identical to before. Render-only decoration.
+  const nebRng = makeRng(seed * 7919 + 101);
+  const nebColors = ['#1d3a6b', '#3a1d5c', '#5c1d2e', '#1d5c46', '#6b4a1d', '#243a5c'];
+  const nebulas = [];
+  for (let i = 0; i < 16; i++) {
+    nebulas.push({
+      x: nebRng.range(0, WORLD_WIDTH),
+      y: nebRng.range(0, WORLD_HEIGHT),
+      r: nebRng.range(220, 480),
+      color: nebRng.pick(nebColors),
+      alpha: nebRng.range(0.10, 0.17),
+    });
+  }
+
+  return { seed, bodies, stars, dust, rocks, nebulas, width: WORLD_WIDTH, height: WORLD_HEIGHT };
 }
 
 // Worlds that count toward the survey: every planet, asteroid and anomaly
